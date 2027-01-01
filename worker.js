@@ -1,7 +1,17 @@
 const ALLOWED_ORIGIN = "https://deofolgifu.github.io";
 const CHAT_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const TTS_MODEL = "@cf/deepgram/aura-2-en";
-const VOICES = new Set(["asteria", "luna", "athena", "hera", "stella", "orion"]);
+
+// Aura-2 English speakers supported by Cloudflare Workers AI.
+const VOICES = new Set([
+  "amalthea", "andromeda", "apollo", "arcas", "aries", "asteria",
+  "athena", "atlas", "aurora", "callista", "cora", "cordelia",
+  "delia", "draco", "electra", "harmonia", "helena", "hera",
+  "hermes", "hyperion", "iris", "janus", "juno", "jupiter",
+  "luna", "mars", "minerva", "neptune", "odysseus", "ophelia",
+  "orion", "orpheus", "pandora", "phoebe", "pluto", "saturn",
+  "thalia", "theia", "vesta", "zeus"
+]);
 
 function cors(origin) {
   const allowed = origin === ALLOWED_ORIGIN ? origin : ALLOWED_ORIGIN;
@@ -64,7 +74,7 @@ export default {
     }
 
     if (request.method === "GET" && url.pathname.endsWith("/health")) {
-      return json({ ok: true, chat: "Gemma 4", voice: "Aura-2" }, 200, headers);
+      return json({ ok: true, chat: "Gemma 4", voice: "Aura-2 Athena", audio: "WAV / linear16" }, 200, headers);
     }
 
     if (request.method !== "POST") {
@@ -127,17 +137,27 @@ export default {
 
     if (url.pathname.endsWith("/speak")) {
       const text = String(body.text || "").slice(0, 1800);
-      const speaker = VOICES.has(body.speaker) ? body.speaker : "asteria";
+      const requestedSpeaker = String(body.speaker || "athena").toLowerCase();
+      const speaker = VOICES.has(requestedSpeaker) ? requestedSpeaker : "athena";
       if (!text.trim()) return json({ error: "Text is required" }, 400, headers);
 
       try {
-        const audio = await env.AI.run(TTS_MODEL, { text, speaker, encoding: "mp3" });
+        // WAV-wrapped linear PCM is less dependent on mobile MP3 decoding behavior.
+        const audio = await env.AI.run(TTS_MODEL, {
+          text,
+          speaker,
+          encoding: "linear16",
+          container: "wav",
+          sample_rate: 24000
+        });
+
         return new Response(audio, {
           status: 200,
           headers: {
             ...headers,
-            "Content-Type": "audio/mpeg",
-            "Cache-Control": "no-store"
+            "Content-Type": "audio/wav",
+            "Cache-Control": "no-store",
+            "X-Cortana-Voice": "aura-2-" + speaker + "-en"
           }
         });
       } catch (error) {
